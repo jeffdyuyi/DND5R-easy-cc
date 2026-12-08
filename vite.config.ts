@@ -5,15 +5,17 @@ import react from '@vitejs/plugin-react';
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
     const android = mode === 'android';
+    const pc = mode === 'pc';
+    const nativeBundle = android || pc;
     return {
         plugins: [
             react(),
-            android ? androidAssets() : pwaBuild(),
+            nativeBundle ? androidAssets() : pwaBuild(),
         ],
-        publicDir: android ? false : 'public',
-        base: android ? '/' : '/DND5R-easy-cc/',
+        publicDir: nativeBundle ? false : 'public',
+        base: nativeBundle ? '/' : '/DND5R-easy-cc/',
         build: {
-            outDir: android ? 'dist-android' : 'dist',
+            outDir: android ? 'dist-android' : pc ? 'dist-pc' : 'dist',
             assetsDir: 'assets',
             sourcemap: false,
             minify: true, // 恢复压缩

@@ -134,3 +134,39 @@ test('原生版本复用未变原文，激活失败保留旧指针', async () =>
     assert.equal(writes.length, 1); // Only a temporary manifest; unchanged original was reused.
     assert.equal(saved.size, 1);
 });
+
+test('Homebrew 依赖组任一失败时不写入半截组，独立包仍成功', async () => {
+    const savedPaths = [];
+    const sha = 'c'.repeat(40);
+    const client = createSourceClient(
+        {
+            readDocument: async () => undefined,
+            saveDocuments: async docs => {
+                docs.forEach(d => savedPaths.push(d.path));
+                return { added: docs.length, updated: 0, unchanged: 0, retired: 0 };
+            },
+        },
+        async url => {
+            if (url.includes('/branches/')) return new Response(JSON.stringify({ commit: { sha } }), { status: 200 });
+            if (url.endsWith('_generated/index-props.json')) return new Response(JSON.stringify({ spell: { 'a.json': 1, 'b.json': 1 } }), { status: 200 });
+            if (url.endsWith('_generated/index-sources.json')) return new Response(JSON.stringify({ DEP: 'dep.json' }), { status: 200 });
+            if (url.endsWith('/a.json')) return new Response(JSON.stringify({ _meta: { dependencies: { spell: ['DEP'] } } }), { status: 200 });
+            if (url.endsWith('/dep.json')) return new Response('missing', { status: 404 });
+            if (url.endsWith('/b.json')) return new Response(JSON.stringify({ spell: [{ name: '独立法术', source: 'HB' }] }), { status: 200 });
+            return new Response('missing', { status: 404 });
+        }
+    );
+    const res = await client.loadHomebrew(['a.json', 'b.json'], new AbortController().signal, () => {});
+    assert.deepEqual(savedPaths.filter(p => !p.startsWith('_generated/')), ['b.json']);
+    assert(res.errors.length >= 1);
+});
+
+const { rollInlineExpression } = await load('../../utils/inlineDice');
+test('正文投骰解析支持多骰、加值、概率与硬币', () => {
+    const fixed = rollInlineExpression('2d6 + 3', '2d6 + 3', faces => faces === 6 ? 4 : 1);
+    assert.equal(fixed?.total, 11);
+    const chance = rollInlineExpression('1d100<=25', '25%', () => 18);
+    assert.match(chance?.outcome || '', /成功/);
+    const coin = rollInlineExpression('1d2', '50%', () => 1, true);
+    assert.equal(coin?.outcome, '正面');
+});

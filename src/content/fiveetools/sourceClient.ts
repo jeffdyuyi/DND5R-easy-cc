@@ -121,13 +121,11 @@ export function createSourceClient(store: SourceStore, request: typeof fetch) {
     async function loadHomebrew(paths: string[], signal: AbortSignal, report: (message: string) => void, onPackage?: (path: string, state: PackageReadState, error?: string) => void) {
         report('检查Homebrew上游更新…');
         const { sources, config } = await discoverHomebrew(signal);
-        const visited = new Set<string>(), documents: SourceDocument[] = [], errors: string[] = [], queue: string[] = [];
+        const visited = new Set<string>(), fetched = new Map<string, SourceDocument>(), depsOf = new Map<string, string[]>(), failed = new Map<string, string>(), errors: string[] = [], queue: string[] = [];
         let cursor = 0;
         const counts = emptyCounts();
         const enqueue = (path: string) => {
-            if (signal.aborted)
-                return;
-            if (visited.has(path))
+            if (signal.aborted || visited.has(path))
                 return;
             visited.add(path);
             queue.push(path);
@@ -143,29 +141,30 @@ export function createSourceClient(store: SourceStore, request: typeof fetch) {
                     const document = await fetchDocument(config, path, signal);
                     if (signal.aborted)
                         throw new DOMException('已取消', 'AbortError');
+                    fetched.set(path, document);
                     onPackage?.(path, 'downloaded');
-                    const saved = await store.saveDocuments([document]);
-                    counts.added += saved.added;
-                    counts.updated += saved.updated;
-                    counts.unchanged += saved.unchanged;
-                    documents.push(document);
-                    onPackage?.(path, 'cached');
+                    const deps: string[] = [];
                     for (const section of ['dependencies', 'includes'])
                         for (const ids of Object.values(document.body._meta?.[section] || {}))
                             for (const id of (Array.isArray(ids) ? ids : [ids])) {
                                 const target = sources[String(id)] || Object.entries(sources).find(([key]) => key.toLowerCase() === String(id).toLowerCase())?.[1];
-                                if (target)
-                                    enqueue(String(target));
+                                if (target) {
+                                    const depPath = String(target);
+                                    deps.push(depPath);
+                                    enqueue(depPath);
+                                }
                             }
+                    depsOf.set(path, deps);
                 }
                 catch (error) {
                     if (signal.aborted) {
                         onPackage?.(path, 'cancelled');
                         return;
                     }
-                    const message = path + '：' + String(error);
-                    errors.push(message);
-                    onPackage?.(path, 'failed', String(error));
+                    const reason = String(error);
+                    failed.set(path, reason);
+                    errors.push(path + '：' + reason);
+                    onPackage?.(path, 'failed', reason);
                 }
             }
         }));
@@ -173,6 +172,58 @@ export function createSourceClient(store: SourceStore, request: typeof fetch) {
             for (const path of queue.slice(cursor))
                 onPackage?.(path, 'cancelled');
             throw new DOMException('已取消', 'AbortError');
+        }
+        // Commit each root package together with its entire transitive dependency group atomically.
+        const committed = new Set<string>();
+        const documents: SourceDocument[] = [];
+        const collectGroup = (root: string): { group: string[]; error?: string } => {
+            const seen = new Set<string>(), order: string[] = [];
+            const walk = (node: string): string | undefined => {
+                if (seen.has(node)) return undefined;
+                seen.add(node);
+                if (failed.has(node)) return `${node}：${failed.get(node)}`;
+                if (!fetched.has(node)) return `${node}：未完成下载`;
+                for (const dep of depsOf.get(node) || []) {
+                    const err = walk(dep);
+                    if (err) return err;
+                }
+                order.push(node);
+                return undefined;
+            };
+            const error = walk(root);
+            return { group: order, error };
+        };
+        for (const root of paths) {
+            if (failed.has(root)) continue;
+            const { group, error } = collectGroup(root);
+            if (error) {
+                const reason = '依赖组未完整下载：' + error;
+                errors.push(root + '：' + reason);
+                onPackage?.(root, 'failed', reason);
+                continue;
+            }
+            const toSave = group.filter(p => !committed.has(p)).map(p => fetched.get(p)!);
+            if (toSave.length) {
+                report('保存扩展依赖组：' + root);
+                try {
+                    const saved = await store.saveDocuments(toSave);
+                    counts.added += saved.added;
+                    counts.updated += saved.updated;
+                    counts.unchanged += saved.unchanged;
+                    for (const doc of toSave) {
+                        committed.add(doc.path);
+                        documents.push(doc);
+                        onPackage?.(doc.path, 'cached');
+                    }
+                } catch (saveError) {
+                    const reason = String(saveError);
+                    errors.push(root + '：' + reason);
+                    for (const doc of toSave)
+                        onPackage?.(doc.path, 'failed', reason);
+                }
+            } else {
+                onPackage?.(root, 'cached');
+            }
         }
         return { documents, errors, counts, revision: config.revision };
     }

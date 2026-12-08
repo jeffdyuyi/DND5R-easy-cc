@@ -529,6 +529,70 @@
   background: var(--paper-light);
   outline: 1px solid var(--line);
 }
+.resource-inline-dice {
+  display: inline;
+  padding: 0 3px;
+  margin: 0 1px;
+  border: 1px solid var(--line);
+  background: var(--paper-light);
+  color: var(--accent-dark);
+  font: inherit;
+  cursor: pointer;
+}
+.resource-inline-dice:hover, .resource-inline-dice:focus-visible {
+  outline: 1px solid var(--accent-dark);
+}
+.rich-dice-toast {
+  position: sticky;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.9em;
+  z-index: 4;
+}
+.rich-dice-toast span {
+  flex: 1;
+}
+.rich-dice-toast button {
+  min-height: 32px;
+  padding: 2px 8px;
+}
+.pc-storage-options {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.pc-storage-options button {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  padding: 10px 12px;
+}
+.pc-storage-options button span {
+  font-size: 0.85em;
+  opacity: 0.85;
+  word-break: break-all;
+}
+.alignment-overview {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: var(--paper-shade);
+}
+.alignment-overview summary {
+  cursor: pointer;
+  color: var(--gold);
+}
+.alignment-overview-section h4 {
+  margin: 12px 0 6px;
+  color: var(--gold);
+}
 .resource-reference-back {
   min-height: 44px;
   padding: 6px 12px;

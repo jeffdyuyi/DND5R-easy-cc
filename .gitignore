@@ -10,7 +10,12 @@ lerna-debug.log*
 node_modules
 dist
 dist-android
+dist-pc
+dist-pc-exe
 dist-ssr
+desktop/build/
+desktop/easycc.ico
+*.spec
 *.local
 
 # Editor directories and files
@@ -51,6 +56,7 @@ dist-ssr
 # Private Android signing material
 *.jks
 *.keystore
+/android/keystore.properties
 
 # Local translated SRD payloads await redistribution review
 /data/builtin/

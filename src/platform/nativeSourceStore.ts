@@ -5,12 +5,16 @@ import type { DocumentRetirement, SourceStore, SyncCounts } from '../content/fiv
 import { nativeDocumentVersions } from './nativeDocumentVersions';
 import type { NativeVersion } from './nativeDocumentVersions';
 import { nativeResourceFiles } from './resourceFiles';
+import type { NativeStorageInfo, ResourceFiles } from './resourceFiles';
 import { readDocuments as readLegacyDocuments } from '../content/fiveetools/documentStore';
 
 /** Serializes app writes; the native pointer still rejects cross-window races. */
 let writing: Promise<unknown> = Promise.resolve();
 let migration: Promise<void> | null = null;
 let cached: NativeVersion | null = null;
+export function invalidateNativeCache(): void {
+    cached = null;
+}
 async function migrateLegacy(): Promise<void> {
     if (!migration) migration = (async () => {
         const files = nativeResourceFiles();
@@ -68,6 +72,90 @@ function validateInWorker(documents: SourceDocument[]): Promise<void> {
     });
 }
 
+function estimateBatchBytes(documents: SourceDocument[], before: NativeVersion): number {
+    const oldByKey = new Map(before.documents.map(doc => [documentKey(doc), doc]));
+    let bytes = 64 * 1024; // Manifest & JSON overhead
+    for (const doc of documents) {
+        const key = documentKey(doc);
+        const existing = before.references[key];
+        if (existing && JSON.stringify(oldByKey.get(key)) === JSON.stringify(doc)) continue;
+        bytes += new TextEncoder().encode(JSON.stringify(doc)).length;
+    }
+    return bytes + 4 * 1024 * 1024; // 4 MiB safety margin for atomic swap
+}
+
+async function ensureNativeSpace(files: ResourceFiles, requiredBytes: number, before: NativeVersion): Promise<void> {
+    if (!files.storageInfo) return;
+    let info = await files.storageInfo();
+    if (info.usableSpaceBytes >= requiredBytes) return;
+    if (files.prune) {
+        const keep = before.generation !== 'empty' ? [before.generation + '.json', ...Object.values(before.references)] : [];
+        await files.prune({ keep }).catch(() => {});
+        info = await files.storageInfo();
+    }
+    if (info.usableSpaceBytes < requiredBytes) {
+        const freeMb = (info.usableSpaceBytes / 1048576).toFixed(1);
+        const needMb = (requiredBytes / 1048576).toFixed(1);
+        throw Error(`存储空间不足（可用约 ${freeMb} MB，本次约需 ${needMb} MB），已保留当前资料，请先清理设备空间后重试。`);
+    }
+}
+
+async function pruneKeepOnePrevious(files: ResourceFiles, previous: NativeVersion): Promise<void> {
+    if (!files.prune) return;
+    const keep = previous.generation !== 'empty' ? [previous.generation + '.json', ...Object.values(previous.references)] : [];
+    await files.prune({ keep }).catch(() => {});
+}
+
+export async function getNativeStorageInfo(): Promise<NativeStorageInfo | null> {
+    const files = nativeResourceFiles();
+    return files.storageInfo ? files.storageInfo() : null;
+}
+
+export async function pruneNativeVersions(): Promise<{ deletedCount: number; freedBytes: number }> {
+    const files = nativeResourceFiles();
+    if (!files.prune) return { deletedCount: 0, freedBytes: 0 };
+    return files.prune({ keep: [] });
+}
+
+export async function chooseNativeDirectory(): Promise<{ status: 'selected' | 'cancelled'; treeUri?: string }> {
+    const files = nativeResourceFiles();
+    if (!files.chooseDirectory) throw Error('当前版本不支持自选目录。');
+    const previous = await readNativeDocuments().catch(() => null);
+    const result = await files.chooseDirectory();
+    if (result.status === 'selected') {
+        cached = null;
+        if (previous && previous.documents.length) {
+            try {
+                const current = await readNativeDocuments().catch(() => null);
+                if (!current || !current.documents.length) {
+                    await ensureNativeSpace(files, estimateBatchBytes(previous.documents, { generation: 'empty', documents: [], references: {} }), { generation: 'empty', documents: [], references: {} });
+                    await stageDocuments(nativeDocumentVersions({ generation: 'empty', documents: [], references: {} }, files), previous.documents, validateInWorker);
+                    cached = null;
+                }
+            } catch (error) {
+                if (files.clearDirectory) await files.clearDirectory().catch(() => {});
+                cached = null;
+                throw error;
+            }
+        }
+    }
+    return result;
+}
+
+export async function clearNativeDirectory(): Promise<void> {
+    const files = nativeResourceFiles();
+    const previous = await readNativeDocuments().catch(() => null);
+    if (files.clearDirectory) await files.clearDirectory();
+    cached = null;
+    if (previous && previous.documents.length) {
+        const current = await readNativeDocuments().catch(() => null);
+        if (!current || !current.documents.length) {
+            await stageDocuments(nativeDocumentVersions({ generation: 'empty', documents: [], references: {} }, files), previous.documents, validateInWorker);
+            cached = null;
+        }
+    }
+}
+
 async function saveBatch(documents: SourceDocument[], retire?: DocumentRetirement): Promise<SyncCounts> {
     const keys = new Set<string>();
     for (const document of documents) {
@@ -76,6 +164,7 @@ async function saveBatch(documents: SourceDocument[], retire?: DocumentRetiremen
         if (keys.has(key)) throw Error('包含重复原文路径，未写入资料：' + key);
         keys.add(key);
     }
+    const files = nativeResourceFiles();
     const before = await readNativeDocuments();
     const merged = new Map(before.documents.map(doc => [documentKey(doc), doc]));
     const counts = emptyCounts();
@@ -96,7 +185,11 @@ async function saveBatch(documents: SourceDocument[], retire?: DocumentRetiremen
         }
     }
     if (!counts.added && !counts.updated && !counts.retired) return counts;
-    await stageDocuments(nativeDocumentVersions(before), [...merged.values()], validateInWorker);
+    const nextList = [...merged.values()];
+    await ensureNativeSpace(files, estimateBatchBytes(nextList, before), before);
+    await stageDocuments(nativeDocumentVersions(before, files), nextList, validateInWorker);
+    cached = null;
+    await pruneKeepOnePrevious(files, before);
     return counts;
 }
 

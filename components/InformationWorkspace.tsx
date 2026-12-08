@@ -1,5 +1,5 @@
 import { PwaSettings } from './PwaSettings';
-import { IS_ANDROID_BUILD } from '../src/platform/build';
+import { IS_NATIVE_BUNDLE } from '../src/platform/build';
 import { PersonalDataBackup } from './PersonalDataBackup';
 import { CharacterBackup } from './character/CharacterBackup';
 import { ThemeSettings } from './ThemeSettings';
@@ -42,7 +42,7 @@ export function InformationWorkspace() {
                 aria-controls={'information-' + item.id} onClick={() => setSection(item.id)}>{item.label}</button>)}
         </nav><ThemeSettings/></div>
         <section id="information-sources" className="information-panel" hidden={section !== 'sources'} aria-label="资料管理">
-            <ExternalResourceSources resources={external} applicationAction={!IS_ANDROID_BUILD && <button type="button" onClick={()=>setAppOpen(true)}>应用与离线</button>}/>
+            <ExternalResourceSources resources={external} applicationAction={!IS_NATIVE_BUNDLE && <button type="button" onClick={()=>setAppOpen(true)}>应用与离线</button>}/>
         </section>
         <section id="information-backup" className="information-panel" hidden={section !== 'backup'} aria-label="本地备份">
             <CharacterBackup/><PersonalDataBackup/>

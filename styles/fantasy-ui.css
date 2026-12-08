@@ -303,7 +303,13 @@ dialog.resource-reader::backdrop,dialog.character-picker-dialog::backdrop,dialog
 /* One reading surface: the native card supplies content, not a second frame. */
 body dialog:is(.resource-reader,.folio-reader,.character-picker-dialog.is-reading) .native-resource-card {
   border:0!important; border-image:none!important; box-shadow:none!important;
-  margin:0!important; outline:0!important; border-radius:0!important;
+  margin:0 auto!important; outline:0!important; border-radius:0!important;
+  width:100%; max-width:1080px;
+}
+@media(min-width:761px) {
+  body dialog:is(.resource-reader,.folio-reader,.character-picker-dialog.is-reading) .resource-reading-session {
+    padding-inline:48px;
+  }
 }
 body dialog:is(.resource-reader,.folio-reader,.character-picker-dialog.is-reading) .reader-scroll,
 body dialog.character-picker-dialog.is-reading .picker-detail-scroll { padding:0!important; }

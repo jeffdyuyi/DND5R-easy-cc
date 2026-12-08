@@ -1,5 +1,5 @@
 import type { CatalogSnapshot } from './catalogPipeline';
-import { IS_ANDROID_BUILD } from '../../platform/build';
+import { IS_NATIVE_BUNDLE } from '../../platform/build';
 import { ensurePreinstalledLibrary } from '../../platform/preinstalledLibrary';
 import { readNativeDocuments } from '../../platform/nativeSourceStore';
 export type { CatalogSnapshot } from './catalogPipeline';
@@ -34,7 +34,7 @@ function requestSnapshot(report?: (message: string) => void): Promise<CatalogSna
             current.addEventListener('message', message);
             current.addEventListener('error', failed);
             current.addEventListener('messageerror', failed);
-            if (IS_ANDROID_BUILD)
+            if (IS_NATIVE_BUNDLE)
                 void ensurePreinstalledLibrary(report).then(() => readNativeDocuments()).then(documents => {
                     try { current.postMessage({ id, documents }); }
                     catch (error) { cleanup(); reject(error); }

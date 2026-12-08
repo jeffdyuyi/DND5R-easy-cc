@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ResourceReference } from './ResourceReference';
 import { detailLead, detailHeading } from './common/detailTextStructure';
+import { rollInlineExpression, type InlineRollResult } from '../src/utils/inlineDice';
 export const RichText = ({ text }: {
     text?: string;
 }) => {
+    const [rollResult, setRollResult] = useState<InlineRollResult | null>(null);
     if (!text)
         return null;
     // Split text into lines to process tables and paragraphs
@@ -38,8 +40,18 @@ export const RichText = ({ text }: {
             const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
             if (link) return <a key={idx} href={link[2]} target="_blank" rel="noreferrer">{link[1]} ↗</a>;
             const reference = part.match(/^\[\[([^|]+)\|([^\]]+)\]\]$/);
-            if (reference)
+            if (reference) {
+                try {
+                    const parsed = JSON.parse(decodeURIComponent(reference[1]));
+                    if (parsed && typeof parsed.roll === 'string') {
+                        return <button key={idx} type="button" className="resource-inline-dice" onClick={() => {
+                            const res = rollInlineExpression(parsed.roll, reference[2], undefined, Boolean(parsed.coinflip));
+                            if (res) setRollResult(res);
+                        }} aria-label={'投掷：' + reference[2]}>{reference[2]}</button>;
+                    }
+                } catch { /* fall through to ResourceReference */ }
                 return <ResourceReference key={idx} target={reference[1]} label={reference[2]}/>;
+            }
             if (part.startsWith('***') && part.endsWith('***') && part.length >= 6)
                 return <strong key={idx} className="font-bold text-stone-900"><em>{processInline(part.slice(3, -3))}</em></strong>;
             if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
@@ -167,5 +179,5 @@ export const RichText = ({ text }: {
             blocks.push(<details className="class-progression-section" key={'section-' + node.key}><summary>{heading || '职业特性'}</summary>{node}</details>);
         } else blocks.push(node);
     }
-    return <div className="rich-text text-stone-800">{blocks}</div>;
+    return <div className="rich-text text-stone-800">{blocks}{rollResult && <div className="rich-dice-toast" role="status"><span>🎲 <strong>{rollResult.label}</strong>：{rollResult.outcome ? `${rollResult.outcome}（${rollResult.detail}）` : rollResult.detail}</span><button type="button" onClick={() => { const next = rollInlineExpression(rollResult.expression, rollResult.label); if (next) setRollResult(next); }}>重投</button><button type="button" aria-label="关闭投骰结果" onClick={() => setRollResult(null)}>×</button></div>}</div>;
 };
